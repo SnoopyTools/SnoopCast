@@ -50,6 +50,7 @@ final class CastManager: ObservableObject {
 
     private func saveSelected() {
         if let selected, let data = try? JSONEncoder().encode(selected) { UserDefaults.standard.set(data, forKey: "tv") }
+        if let selected { MirrorShared.save(selected) }   // for screen mirroring
     }
 
     // MARK: Finding TVs
@@ -197,7 +198,7 @@ final class CastManager: ObservableObject {
                 mime = m.type
             }
             try? await tv.stop()
-            try await tv.setURI(url, title: media.title, mime: mime)
+            try await tv.setURI(url, title: media.title, mime: mime, live: plan.isLive(for: media))
             try await tv.play()
             if !plan.isLive(for: media), start > 1 { try? await tv.seek(to: start) }
             phase = .playing

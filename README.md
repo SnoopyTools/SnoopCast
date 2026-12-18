@@ -7,6 +7,7 @@ Send videos and music from your iPhone to a DLNA smart TV (Bush, Samsung, LG, So
 - **5.1 → stereo on the fly**: Sound can be *Auto* (mixes 5.1/7.1, DTS, TrueHD and other sound TVs struggle with down to stereo), *Original* or *Stereo (2.0)*. The video is passed through untouched; only the sound is converted, live, while it plays. Dialogue from the centre channel stays clear. You can also pick which audio track to send.
 - **Remote**: play/pause, seek bar, back 10 s / forward 30 s, TV volume, stop. Keeps going in the background and with the phone locked.
 - Web streams (.m3u8) are turned into a stream the TV understands as they play.
+- **Mirror iPhone Screen**: tap it, then *Start Broadcast*, and the TV shows your screen and app sound while you use any app (1080p, hardware H.264 + AAC). DLNA TVs buffer, so the TV runs 2–5 seconds behind: good for photos, videos and browsing, not games. Locking the phone pauses it; DRM apps (Netflix etc.) show black. Stop from SnoopCast or the red status bar. Needs SnoopCast installed directly (signed), not inside LiveContainer, as iOS runs mirroring as an app extension.
 
 When the sound is sent as it is, the TV reads the file directly and can seek by itself. When mixing to stereo, SnoopCast makes the stream live, so seeking from the app restarts it at the new point.
 
@@ -15,6 +16,7 @@ When the sound is sent as it is, the TV reads the file directly and can seek by 
 - `Sources/Cast/SSDP.swift`: UPnP discovery (multicast plus a direct search of the local subnet, since iOS restricts multicast).
 - `Sources/Cast/Renderer.swift`: device description and AVTransport / RenderingControl SOAP commands.
 - `Sources/Cast/MediaServer.swift`: a small HTTP server on the phone: files with byte ranges, web videos passed through, live streams.
+- `Mirror/`: the ReplayKit broadcast extension: rotate/letterbox to 1080p, VideoToolbox H.264, app audio to AAC (silence filled), a small MPEG-TS muxer and live HTTP server.
 - `Sources/Stream/SnoopStream.c`: FFmpeg: probes files and makes the live MPEG-TS stream (video copied, audio copied or mixed to stereo AAC).
 
 ## Build

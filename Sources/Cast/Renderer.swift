@@ -81,10 +81,10 @@ struct Renderer: Codable, Hashable, Identifiable {
     private static let av = "urn:schemas-upnp-org:service:AVTransport:1"
     private static let rc = "urn:schemas-upnp-org:service:RenderingControl:1"
 
-    func setURI(_ uri: URL, title: String, mime: String) async throws {
+    func setURI(_ uri: URL, title: String, mime: String, live: Bool = false) async throws {
         try await call(avTransport, Self.av, "SetAVTransportURI", [
             ("InstanceID", "0"), ("CurrentURI", uri.absoluteString),
-            ("CurrentURIMetaData", Self.didl(uri: uri, title: title, mime: mime)),
+            ("CurrentURIMetaData", Self.didl(uri: uri, title: title, mime: mime, live: live)),
         ])
     }
 

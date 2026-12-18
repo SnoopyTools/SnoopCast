@@ -103,6 +103,8 @@ struct HomeView: View {
                     }
                 }
 
+                MirrorSection()
+
                 if !library.recentLinks.isEmpty {
                     Section("Recent links") {
                         ForEach(library.recentLinks, id: \.self) { link in
