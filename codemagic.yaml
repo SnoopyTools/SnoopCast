@@ -1,0 +1,92 @@
+# Codemagic build for SnoopCast: same steps as .github/workflows/build.yml.
+# Builds an unsigned IPA and publishes it to this repo's GitHub Releases.
+#
+# One-time setup in Codemagic: Teams/App settings > Environment variables, add
+#   GITHUB_TOKEN  (a GitHub token with "Contents: read and write" on SnoopyTools/SnoopCast)
+# in a group named "github", marked Secure.
+
+workflows:
+  snoopcast:
+    name: SnoopCast IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      groups:
+        - github
+      vars:
+        FFMPEG_TAG: n8.1.4
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/FFmpegBuild/ffmpeg-ios
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Build FFmpeg for iOS (cached)
+        script: |
+          set -e
+          if [ -f FFmpegBuild/ffmpeg-ios/lib/libavformat.a ]; then echo "FFmpeg from cache"; exit 0; fi
+          mkdir -p FFmpegBuild && cd FFmpegBuild
+          git clone -q --depth 1 -b "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git src
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos -f clang)
+          cd src
+          common=(--prefix="$PWD/../ffmpeg-ios"
+            --enable-cross-compile --target-os=darwin --arch=arm64
+            --cc="$CC" --sysroot="$SDK"
+            --extra-cflags="-arch arm64 -mios-version-min=16.0"
+            --extra-ldflags="-arch arm64 -mios-version-min=16.0"
+            --enable-static --disable-shared --enable-pic
+            --disable-programs --disable-doc --disable-debug
+            --disable-avdevice --disable-devices --disable-swscale
+            --disable-lzma --disable-xlib --disable-sdl2 --disable-coreimage --disable-metal
+            --enable-audiotoolbox --enable-videotoolbox
+            --disable-encoders --enable-encoder=aac
+            --disable-muxers --enable-muxer=mpegts
+            --disable-filters --enable-filter=abuffer,abuffersink,aresample,aformat,anull)
+          ./configure "${common[@]}" --enable-securetransport || ./configure "${common[@]}"
+          make -j "$(sysctl -n hw.ncpu)" > ../make.log 2>&1 || { tail -60 ../make.log; exit 1; }
+          make install > /dev/null
+
+      - name: Generate project
+        script: |
+          mkdir -p Vendor && rm -rf Vendor/ffmpeg-ios
+          cp -R FFmpegBuild/ffmpeg-ios Vendor/ffmpeg-ios
+          xcodegen generate
+
+      - name: Build
+        script: |
+          set -o pipefail
+          xcodebuild -project SnoopCast.xcodeproj -scheme SnoopCast -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+          test -d build/Build/Products/Release-iphoneos/SnoopCast.app
+
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SnoopCast.app Payload/
+          zip -qry SnoopCast.ipa Payload
+
+      - name: Publish to GitHub Releases
+        script: |
+          set -e
+          if [ -z "$GITHUB_TOKEN" ]; then echo "No GITHUB_TOKEN set: skipping release (IPA is in Codemagic artifacts)"; exit 0; fi
+          TAG="codemagic-$BUILD_NUMBER"
+          API="https://api.github.com/repos/SnoopyTools/SnoopCast"
+          BODY=$(printf '{"tag_name":"%s","target_commitish":"%s","name":"SnoopCast build %s (Codemagic)","body":"Unsigned SnoopCast.ipa built by Codemagic from %s. Install with LiveContainer, Sideloadly or AltStore (they sign it).","make_latest":"true"}' "$TAG" "$CM_COMMIT" "$BUILD_NUMBER" "$CM_COMMIT")
+          UPLOAD=$(curl -sf -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
+          curl -sf -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @SnoopCast.ipa "$UPLOAD?name=SnoopCast.ipa" > /dev/null
+          echo "Published $TAG"
+    artifacts:
+      - SnoopCast.ipa
+      - build.log
