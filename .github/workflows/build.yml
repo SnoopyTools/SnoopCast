@@ -1,0 +1,113 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FFMPEG_TAG: n8.1.4
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install xcodegen
+
+      # FFmpeg (LGPL, no GPL parts): reads files and web streams, copies video,
+      # mixes audio to stereo AAC, writes MPEG-TS. Cached between builds.
+      - name: Cache FFmpeg
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: FFmpegBuild/ffmpeg-ios
+          key: snoopcast-ffmpeg-ios-${{ env.FFMPEG_TAG }}-v1
+
+      - name: Build FFmpeg for iOS
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p FFmpegBuild && cd FFmpegBuild
+          git clone -q --depth 1 -b "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git src
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos -f clang)
+          cd src
+          common=(--prefix="$PWD/../ffmpeg-ios"
+            --enable-cross-compile --target-os=darwin --arch=arm64
+            --cc="$CC" --sysroot="$SDK"
+            --extra-cflags="-arch arm64 -mios-version-min=16.0"
+            --extra-ldflags="-arch arm64 -mios-version-min=16.0"
+            --enable-static --disable-shared --enable-pic
+            --disable-programs --disable-doc --disable-debug
+            --disable-avdevice --disable-devices --disable-swscale
+            --disable-lzma --disable-xlib --disable-sdl2 --disable-coreimage --disable-metal
+            --enable-audiotoolbox --enable-videotoolbox
+            --disable-encoders --enable-encoder=aac
+            --disable-muxers --enable-muxer=mpegts
+            --disable-filters --enable-filter=abuffer,abuffersink,aresample,aformat,anull)
+          # HTTPS for web videos uses Apple's TLS; fall back to no HTTPS if this FFmpeg dropped it.
+          ./configure "${common[@]}" --enable-securetransport \
+            || { echo "::warning::SecureTransport not available, building without HTTPS input"; ./configure "${common[@]}"; } \
+            || { tail -40 ffbuild/config.log; exit 1; }
+          grep -E "CONFIG_SECURETRANSPORT|CONFIG_HTTPS_PROTOCOL" config.h || true
+          make -j "$(sysctl -n hw.ncpu)" > ../make.log 2>&1 || { tail -60 ../make.log; exit 1; }
+          make install > /dev/null
+          ls -la ../ffmpeg-ios/lib
+
+      - name: Link FFmpeg into Vendor
+        run: |
+          mkdir -p Vendor
+          rm -rf Vendor/ffmpeg-ios
+          cp -R FFmpegBuild/ffmpeg-ios Vendor/ffmpeg-ios
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SnoopCast.xcodeproj \
+            -scheme SnoopCast \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+          test -d build/Build/Products/Release-iphoneos/SnoopCast.app
+
+      - name: Show errors
+        if: failure()
+        run: |
+          grep -n "error:" build.log | head -60 || true
+          tail -80 build.log || true
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SnoopCast.app Payload/
+          zip -qry SnoopCast.ipa Payload
+          ls -la SnoopCast.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnoopCast
+          path: SnoopCast.ipa
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: SnoopCast build ${{ github.run_number }}
+          body: |
+            Unsigned SnoopCast.ipa built from ${{ github.sha }}. Install with LiveContainer, Sideloadly or AltStore (they sign it).
+          files: SnoopCast.ipa
+          make_latest: true

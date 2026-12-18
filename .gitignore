@@ -1,0 +1,7 @@
+Vendor/
+FFmpegBuild/
+build/
+*.xcodeproj
+Payload/
+*.ipa
+.DS_Store
