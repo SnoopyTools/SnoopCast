@@ -50,7 +50,7 @@ final class VideoEncoder {
         if let transfer {
             VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox)
         }
-        VTPixelRotationSessionCreate(allocator: nil, pixelRotationSessionOut: &rotation)
+        VTPixelRotationSessionCreate(nil, &rotation)
         pool = Self.makePool(width: Self.width, height: Self.height)
     }
 
@@ -104,7 +104,7 @@ final class VideoEncoder {
             if let rotatedPool { CVPixelBufferPoolCreatePixelBuffer(nil, rotatedPool, &rotated) }
             if let rotated {
                 VTSessionSetProperty(rotation, key: kVTPixelRotationPropertyKey_Rotation, value: angle)
-                if VTPixelRotationSessionRotateImage(rotation, from: src, to: rotated) == noErr { input = rotated }
+                if VTPixelRotationSessionRotateImage(rotation, src, rotated) == noErr { input = rotated }
             }
         }
         var out: CVPixelBuffer?
