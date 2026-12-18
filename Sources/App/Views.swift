@@ -49,7 +49,9 @@ struct TVPickerView: View {
                 Section {
                     HStack {
                         TextField("TV's IP address, e.g. 192.168.1.40", text: $ip)
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         Button(adding ? "Adding…" : "Add") {
                             adding = true
                             Task {
@@ -60,11 +62,15 @@ struct TVPickerView: View {
                         }
                         .disabled(ip.isEmpty || adding)
                     }
-                    if failed { Text("No DLNA TV answered at that address.").font(.caption).foregroundStyle(.red) }
+                    if let progress = cast.addProgress {
+                        HStack(spacing: 8) { ProgressView(); Text(progress).font(.caption).foregroundStyle(.secondary) }
+                    } else if failed {
+                        Text(cast.scanProblem ?? "No DLNA TV answered at that address.").font(.caption).foregroundStyle(.red)
+                    }
                 } header: {
                     Text("Add by address")
                 } footer: {
-                    Text("Your TV's IP address is usually in its Network settings. Use this if the TV doesn't show up above.")
+                    Text("Enter the TV's IP address (TV menu › Network). SnoopCast checks the TV's ports to find its DLNA player, which can take up to a minute.\n\nWindows tip: on a PC that can cast to the TV, run the command from the SnoopCast README in PowerShell. It prints the TV's full address (http://…xml), which you can paste here.")
                 }
             }
             .navigationTitle("Your TV")

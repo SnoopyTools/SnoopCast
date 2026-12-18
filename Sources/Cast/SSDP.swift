@@ -52,7 +52,11 @@ enum SSDP {
         }
 
         if let host, let ip = Net.address(host) {
-            for st in targets { send(to: ip, hostHeader: "\(host):1900", st: st) }
+            // Ask one TV directly, in every form TVs answer to.
+            for st in targets + ["upnp:rootdevice", "ssdp:all"] {
+                send(to: ip, hostHeader: "\(host):1900", st: st)
+                send(to: ip, hostHeader: "239.255.255.250:1900", st: st)
+            }
         } else {
             if let group = Net.address("239.255.255.250") {
                 for st in targets { send(to: group, hostHeader: "239.255.255.250:1900", st: st) }

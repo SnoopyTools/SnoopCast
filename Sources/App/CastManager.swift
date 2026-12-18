@@ -83,9 +83,19 @@ final class CastManager: ObservableObject {
         }
     }
 
-    /// For TVs that don't answer the search: ask one address directly.
-    func add(ip: String) async -> Bool {
-        let ip = ip.trimmingCharacters(in: .whitespaces)
+    @Published private(set) var addProgress: String?
+
+    /// For TVs that don't answer the search: ask one address directly,
+    /// or take a full description address (http://…/xxx.xml) from Windows.
+    func add(ip input: String) async -> Bool {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        addProgress = nil
+        defer { addProgress = nil }
+        if text.lowercased().hasPrefix("http"), let url = URL(string: text) {
+            do { let r = try await Renderer.load(url); add(r); selected = r; return true }
+            catch { scanProblem = Self.explain(error, host: url.host ?? text); return false }
+        }
+        let ip = text
         let urls: [URL] = await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 var found: [URL] = []
@@ -96,15 +106,52 @@ final class CastManager: ObservableObject {
         for url in urls {
             if let r = try? await Renderer.load(url) { add(r); selected = r; return true }
         }
-        // Some TVs only answer on their description address: try the usual ones.
-        for port in [49152, 49153, 1400, 8080, 9197, 55000, 7676] {
-            for path in ["/description.xml", "/desc.xml", "/dmr.xml", "/rootDesc.xml", "/DeviceDescription.xml"] {
-                if let url = URL(string: "http://\(ip):\(port)\(path)"), let r = try? await Renderer.load(url) {
-                    add(r); selected = r; return true
-                }
-            }
+        // The TV ignores direct searches: find its DLNA server's port, then its description.
+        addProgress = "Looking for the TV's DLNA server…"
+        if let url = await PortScan.findDescription(ip, ports: await Self.openPorts(ip, PortScan.likelyPorts)),
+           let r = try? await Renderer.load(url) {
+            add(r); selected = r; return true
+        }
+        let all = (1024...65535).map { UInt16($0) }.filter { !PortScan.likelyPorts.contains($0) }
+        let open = await Self.openPorts(ip, all) { p in
+            Task { @MainActor in self.addProgress = "Checking the TV's ports… \(Int(p * 100))%" }
+        }
+        addProgress = open.isEmpty ? nil : "Found \(open.count) open port\(open.count == 1 ? "" : "s"), asking for its description…"
+        if let url = await PortScan.findDescription(ip, ports: open), let r = try? await Renderer.load(url) {
+            add(r); selected = r; return true
+        }
+        // Explain why: blocked, wrong address, or a TV that hides its DLNA server.
+        do {
+            _ = try await Renderer.session.data(from: URL(string: "http://\(ip):\(open.first ?? 80)/")!)
+            scanProblem = open.isEmpty
+                ? "\(ip) answers but has no open network ports. Is that the TV's address, and is the TV fully on (not standby)?"
+                : "\(ip) has open ports (\(open.prefix(8).map(String.init).joined(separator: ", "))) but none of them is a DLNA player. If Windows can cast to it, use the Windows tip below to get its exact address."
+        } catch {
+            scanProblem = Self.explain(error, host: ip, openPorts: open)
         }
         return false
+    }
+
+    private static func openPorts(_ ip: String, _ ports: [UInt16], progress: ((Double) -> Void)? = nil) async -> [UInt16] {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: PortScan.openPorts(ip, ports: ports, progress: progress))
+            }
+        }
+    }
+
+    static func explain(_ error: Error, host: String, openPorts: [UInt16] = []) -> String {
+        let ns = error as NSError
+        let detail = "\(ns.userInfo)"
+        if detail.contains("Local network prohibited") || detail.contains("local network") {
+            return "iOS is blocking SnoopCast from your local network. Go to Settings › Privacy & Security › Local Network and turn on LiveContainer (or SnoopCast), then try again."
+        }
+        if ns.code == NSURLErrorTimedOut || ns.code == NSURLErrorCannotConnectToHost {
+            return openPorts.isEmpty
+                ? "Nothing answered at \(host). Check it's the TV's address (TV menu › Network), and that the TV is fully on."
+                : "\(host) is there, but didn't give a DLNA description. Use the Windows tip below to get its exact address."
+        }
+        return "Couldn't reach \(host): \(error.localizedDescription)"
     }
 
     private func add(_ r: Renderer) {

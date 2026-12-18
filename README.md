@@ -22,3 +22,15 @@ When the sound is sent as it is, the TV reads the file directly and can seek by 
 GitHub Actions builds an LGPL FFmpeg for iOS (cached), generates the project with XcodeGen, builds an unsigned IPA and publishes it to **Releases**. Install with LiveContainer, Sideloadly or AltStore. The icon is drawn by `Support/make_icon.py`.
 
 FFmpeg is LGPL 2.1 (no GPL parts); source at https://github.com/FFmpeg/FFmpeg.
+
+## TV not found?
+
+iOS doesn't let sideloaded apps send the network-wide "who's there?" search that Windows uses, so SnoopCast asks addresses directly. If your TV ignores that, enter its IP address under **Your TV › Add by address**. SnoopCast then checks the TV's ports to find its DLNA player.
+
+If that still fails, get the TV's exact DLNA address from a Windows PC that can cast to it. Paste this into **PowerShell**:
+
+```powershell
+$u=New-Object Net.Sockets.UdpClient(0);$u.Client.ReceiveTimeout=3000;$m=[Text.Encoding]::ASCII.GetBytes("M-SEARCH * HTTP/1.1`r`nHOST: 239.255.255.250:1900`r`nMAN: `"ssdp:discover`"`r`nMX: 2`r`nST: urn:schemas-upnp-org:device:MediaRenderer:1`r`n`r`n");[void]$u.Send($m,$m.Length,"239.255.255.250",1900);$e=New-Object Net.IPEndPoint([Net.IPAddress]::Any,0);try{while($true){[Text.Encoding]::ASCII.GetString($u.Receive([ref]$e))|Select-String "LOCATION"}}catch{}
+```
+
+It prints a line like `LOCATION: http://192.168.0.249:12345/dmr.xml`. Type that full address (starting `http://`) into **Add by address**.
