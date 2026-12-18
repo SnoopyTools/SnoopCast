@@ -25,7 +25,7 @@ FFmpeg is LGPL 2.1 (no GPL parts); source at https://github.com/FFmpeg/FFmpeg.
 
 ## TV not found?
 
-iOS doesn't let sideloaded apps send the network-wide "who's there?" search that Windows uses, so SnoopCast asks addresses directly. If your TV ignores that, enter its IP address under **Your TV › Add by address**. SnoopCast then checks the TV's ports to find its DLNA player.
+iOS doesn't let sideloaded apps send the network-wide "who's there?" search that Windows uses, so SnoopCast also checks every address on your Wi-Fi at the ports DLNA TVs use (Bush/Vestel TVs: port 2870, `/dmr.xml`). The TV must be switched on, not in standby. If it still isn't found, enter its IP address under **Your TV › Add by address**. SnoopCast then checks the TV's ports to find its DLNA player.
 
 If that still fails, get the TV's exact DLNA address from a Windows PC that can cast to it. Paste this into **PowerShell**:
 

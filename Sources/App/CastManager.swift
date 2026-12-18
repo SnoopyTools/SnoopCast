@@ -64,13 +64,17 @@ final class CastManager: ObservableObject {
             }
         }
         Task.detached {
+            // iOS blocks the usual multicast search for sideloaded apps, so also knock on
+            // every address on the Wi-Fi at the ports DLNA TVs use.
+            async let sweep: Void = PortScan.sweep(found: found)
             let report = SSDP.search(timeout: 5, found: found)
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            await sweep
+            try? await Task.sleep(nanoseconds: 500_000_000)
             await MainActor.run {
                 self.scanning = false
                 if report.noWiFi {
                     self.scanProblem = "Your iPhone isn't on Wi-Fi. Join the same Wi-Fi as the TV."
-                } else if report.localNetworkBlocked {
+                } else if report.localNetworkBlocked && self.renderers.isEmpty {
                     self.scanProblem = "iOS is blocking SnoopCast from your local network. Go to Settings › Privacy & Security › Local Network and turn on LiveContainer (or SnoopCast, if you installed it directly), then tap refresh."
                 } else if self.renderers.isEmpty {
                     self.scanProblem = report.replies == 0
