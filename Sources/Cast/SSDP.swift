@@ -13,10 +13,23 @@ import Glibc
 enum SSDP {
     static let targets = ["urn:schemas-upnp-org:device:MediaRenderer:1", "urn:schemas-upnp-org:service:AVTransport:1"]
 
+    /// What happened during a search, to explain an empty result.
+    struct Report {
+        var localIP: String?
+        var sent = 0
+        var blocked = 0          // refused by iOS: Local Network access is off
+        var replies = 0
+        var noWiFi: Bool { localIP == nil }
+        var localNetworkBlocked: Bool { blocked > 0 && blocked >= sent / 2 && replies == 0 }
+    }
+
     /// Calls `found` with each description URL (LOCATION) as it arrives.
-    static func search(timeout: TimeInterval = 4, only host: String? = nil, found: @escaping (URL) -> Void) {
+    @discardableResult
+    static func search(timeout: TimeInterval = 4, only host: String? = nil, found: @escaping (URL) -> Void) -> Report {
+        var report = Report()
+        report.localIP = Net.localInterface()?.ip
         let fd = socket(AF_INET, Net.udp, 0)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else { return report }
         defer { close(fd) }
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -29,10 +42,13 @@ enum SSDP {
         func send(to ip: in_addr_t, hostHeader: String, st: String) {
             let msg = "M-SEARCH * HTTP/1.1\r\nHOST: \(hostHeader)\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(st)\r\nUSER-AGENT: iOS UPnP/1.1 SnoopCast/1.0\r\n\r\n"
             var dest = Net.sockaddr(ip: ip, port: 1900)
-            _ = msg.withCString { p in
+            let n = msg.withCString { p in
                 withUnsafePointer(to: &dest) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     sendto(fd, p, strlen(p), 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
             }
+            report.sent += 1
+            // iOS answers "no route to host" straight away when Local Network access is denied.
+            if n < 0 && (errno == EHOSTUNREACH || errno == EPERM || errno == EACCES) { report.blocked += 1 }
         }
 
         if let host, let ip = Net.address(host) {
@@ -57,11 +73,13 @@ enum SSDP {
             guard poll(&pfd, 1, wait) > 0 else { continue }
             let n = recv(fd, &buf, buf.count, 0)
             guard n > 0 else { continue }
+            report.replies += 1
             let text = String(decoding: buf[0..<n], as: UTF8.self)
             guard let loc = header("LOCATION", in: text), !seen.contains(loc), let url = URL(string: loc) else { continue }
             seen.insert(loc)
             found(url)
         }
+        return report
     }
 
     static func header(_ name: String, in text: String) -> String? {

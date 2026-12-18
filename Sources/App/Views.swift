@@ -33,9 +33,14 @@ struct TVPickerView: View {
                     }
                     if cast.scanning {
                         HStack(spacing: 10) { ProgressView(); Text("Looking for TVs…").foregroundStyle(.secondary) }
-                    } else if cast.renderers.isEmpty {
-                        Text("No TVs found. Check the TV is on and on the same Wi-Fi, and that SnoopCast is allowed to use the local network (Settings › Privacy & Security › Local Network).")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if let problem = cast.scanProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                        if problem.contains("Local Network") {
+                            Button("Open Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            }
+                        }
                     }
                 } header: {
                     Text("TVs on your Wi-Fi")

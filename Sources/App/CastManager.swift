@@ -19,6 +19,8 @@ final class CastManager: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published var volume: Double = -1
     @Published var message: String?
+    /// Why the last search found nothing, if we can tell.
+    @Published private(set) var scanProblem: String?
 
     private var liveOffset: Double = 0
     private var liveStart: Double = 0
@@ -62,9 +64,22 @@ final class CastManager: ObservableObject {
             }
         }
         Task.detached {
-            SSDP.search(timeout: 5, found: found)
+            let report = SSDP.search(timeout: 5, found: found)
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            await MainActor.run { self.scanning = false }
+            await MainActor.run {
+                self.scanning = false
+                if report.noWiFi {
+                    self.scanProblem = "Your iPhone isn't on Wi-Fi. Join the same Wi-Fi as the TV."
+                } else if report.localNetworkBlocked {
+                    self.scanProblem = "iOS is blocking SnoopCast from your local network. Go to Settings › Privacy & Security › Local Network and turn on LiveContainer (or SnoopCast, if you installed it directly), then tap refresh."
+                } else if self.renderers.isEmpty {
+                    self.scanProblem = report.replies == 0
+                        ? "Nothing on your Wi-Fi answered (your iPhone is \(report.localIP ?? "?")). Check the TV is switched on and on the same network, or add it by IP address below."
+                        : "Devices answered, but none of them is a TV that accepts videos. Try adding the TV by IP address below."
+                } else {
+                    self.scanProblem = nil
+                }
+            }
         }
     }
 
